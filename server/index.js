@@ -1,4 +1,4 @@
-import 'dotenv/config';
+import dotenv from 'dotenv';
 import express from 'express';
 import multer from 'multer';
 import crypto from 'node:crypto';
@@ -17,6 +17,11 @@ const ROOT_DIR = path.resolve(__dirname, '..');
 const TMP_ROOT = path.join(__dirname, 'tmp');
 const DIST_DIR = path.join(ROOT_DIR, 'dist');
 const PORT = Number(process.env.PORT) || 3001;
+
+function loadEnvFile() {
+  dotenv.config({ path: path.join(ROOT_DIR, '.env'), override: true });
+}
+loadEnvFile();
 
 await fs.mkdir(TMP_ROOT, { recursive: true });
 
@@ -68,6 +73,7 @@ const app = express();
 app.use(express.json({ limit: '10mb' }));
 
 app.get('/api/health', (_req, res) => {
+  loadEnvFile();
   res.json({
     ok: true,
     hasEnvKey: Boolean(process.env.GEMINI_API_KEY && process.env.GEMINI_API_KEY.trim()),
@@ -82,8 +88,9 @@ app.post('/api/transcribe', upload.single('video'), async (req, res) => {
     return res.status(400).json({ error: 'No video file was uploaded.' });
   }
 
-  const apiKey = req.get('x-gemini-api-key') || process.env.GEMINI_API_KEY || '';
-  if (!apiKey.trim()) {
+  loadEnvFile();
+  const apiKey = (req.get('x-gemini-api-key') || process.env.GEMINI_API_KEY || '').trim();
+  if (!apiKey) {
     await fs.rm(uploadDir, { recursive: true, force: true }).catch(() => {});
     return res.status(400).json({
       error: 'Gemini API key is required. Paste your key in the top bar or set GEMINI_API_KEY in .env.',
