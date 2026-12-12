@@ -5,7 +5,6 @@ import {
   KeyRound,
   RotateCcw,
   Sparkles,
-  Scissors,
   Upload,
   Video,
   X,
@@ -13,13 +12,11 @@ import {
 import { DEFAULT_CAPTION_OPTIONS } from '../shared/captionStyle.js';
 import { TranscriptEditor } from './components/TranscriptEditor';
 import { VideoPreview } from './components/VideoPreview';
-import { ScriptRoughCut } from './components/ScriptRoughCut';
 import type { CaptionOptions, CaptionSegment, VideoMeta } from './types';
 
 const API_KEY_STORAGE = 'autocaption_gemini_api_key';
 
 export function App() {
-  const [mode, setMode] = useState<'captions' | 'rough-cut'>('captions');
   const [videoFile, setVideoFile] = useState<File | null>(null);
   const [videoUrl, setVideoUrl] = useState<string>('');
   const [videoId, setVideoId] = useState<string | null>(null);
@@ -74,7 +71,7 @@ export function App() {
   // Spacebar play/pause when not typing in an input
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.code !== 'Space' || !videoUrl || mode !== 'captions') return;
+      if (e.code !== 'Space' || !videoUrl) return;
       const tag = (e.target as HTMLElement | null)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'BUTTON') return;
       e.preventDefault();
@@ -88,7 +85,7 @@ export function App() {
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [videoUrl, mode]);
+  }, [videoUrl]);
 
   const handleSelectFile = useCallback(
     (file: File | undefined | null) => {
@@ -261,16 +258,13 @@ export function App() {
     <div
       className="min-h-screen bg-zinc-950 text-zinc-100"
       onDragOver={(e) => {
-        if (mode !== 'captions') return;
         e.preventDefault();
         setIsDragging(true);
       }}
       onDragLeave={(e) => {
-        if (mode !== 'captions') return;
         if (e.currentTarget === e.target) setIsDragging(false);
       }}
       onDrop={(e) => {
-        if (mode !== 'captions') return;
         e.preventDefault();
         setIsDragging(false);
         const file = e.dataTransfer.files?.[0];
@@ -296,7 +290,7 @@ export function App() {
               <Video className="h-4 w-4" />
             </div>
             <span className="text-sm font-semibold tracking-tight text-white">AutoCaption</span>
-            {mode === 'captions' && videoFile && (
+            {videoFile && (
               <span className="hidden max-w-[240px] truncate rounded-md border border-zinc-800 bg-zinc-900 px-2 py-0.5 text-xs text-zinc-400 sm:inline-block">
                 {videoFile.name}
               </span>
@@ -304,27 +298,6 @@ export function App() {
           </div>
 
           <div className="flex items-center gap-2">
-            <div className="flex items-center rounded-lg border border-zinc-800 bg-zinc-900 p-0.5">
-              <button
-                type="button"
-                onClick={() => setMode('captions')}
-                className={`rounded-md px-2.5 py-1.5 text-xs font-medium transition ${
-                  mode === 'captions' ? 'bg-zinc-700 text-white' : 'text-zinc-400 hover:text-white'
-                }`}
-              >
-                Captions
-              </button>
-              <button
-                type="button"
-                onClick={() => setMode('rough-cut')}
-                className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium transition ${
-                  mode === 'rough-cut' ? 'bg-zinc-700 text-white' : 'text-zinc-400 hover:text-white'
-                }`}
-              >
-                <Scissors className="h-3 w-3" />
-                Rough Cut
-              </button>
-            </div>
             <button
               type="button"
               onClick={() => setShowKeyInput((v) => !v)}
@@ -339,7 +312,7 @@ export function App() {
               <span className="hidden sm:inline">Gemini Key</span>
             </button>
 
-            {mode === 'captions' && videoFile && (
+            {videoFile && (
               <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
@@ -402,9 +375,7 @@ export function App() {
           </div>
         )}
 
-        {mode === 'rough-cut' ? (
-          <ScriptRoughCut apiKey={customApiKey} />
-        ) : !videoFile ? (
+        {!videoFile ? (
           /* Clean Upload Landing State */
           <div className="flex min-h-[72vh] items-center justify-center">
             <button
