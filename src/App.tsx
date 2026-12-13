@@ -39,6 +39,7 @@ export function App() {
 
   const [isTranscribing, setIsTranscribing] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
+  const [exportProgress, setExportProgress] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [isDragging, setIsDragging] = useState(false);
 
@@ -127,6 +128,20 @@ export function App() {
 
   const hasApiKey = Boolean(customApiKey.trim()) || hasEnvKey;
 
+  const readErrorMessage = async (res: Response, fallback: string): Promise<string> => {
+    const data = await res.json().catch(() => null);
+    if (data && typeof data.error === 'string' && data.error.trim()) {
+      return data.error;
+    }
+    if (res.status === 413) {
+      return 'Video file exceeds the 600 MB upload limit.';
+    }
+    if (res.status === 502 || res.status === 504) {
+      return 'Server connection timed out or restarted during processing. Please try again.';
+    }
+    return `${fallback} (HTTP ${res.status})`;
+  };
+
   const handleGenerateCaptions = async () => {
     if (!videoFile || isTranscribing || isExporting) return;
 
@@ -154,11 +169,11 @@ export function App() {
         body: formData,
       });
 
-      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        throw new Error(data?.error || 'Failed to transcribe video.');
+        throw new Error(await readErrorMessage(res, 'Failed to transcribe video.'));
       }
 
+      const data = await res.json().catch(() => ({}));
       setVideoId(data.videoId || null);
       if (data.width && data.height) {
         setVideoMeta((prev) => ({
@@ -170,7 +185,11 @@ export function App() {
       setSegments(Array.isArray(data.segments) ? data.segments : []);
       setSelectedSegmentId(null);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Transcription failed.');
+      if (err instanceof TypeError) {
+        setError('Network error while uploading video. Check your connection and try again.');
+      } else {
+        setError(err instanceof Error ? err.message : 'Transcription failed.');
+      }
     } finally {
       setIsTranscribing(false);
     }
@@ -181,53 +200,116 @@ export function App() {
 
     setError(null);
     setIsExporting(true);
+    setExportProgress(0);
 
     try {
-      let res: Response | null = null;
+      let startRes: Response | null = null;
 
       if (videoId) {
-        res = await fetch('/api/export', {
+        startRes = await fetch('/api/export', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ videoId, segments, captionOptions }),
         });
 
         // Fall back to direct upload if server session expired
-        if (res.status === 404) {
-          res = null;
+        if (startRes.status === 404) {
+          startRes = null;
         }
       }
 
-      if (!res) {
+      if (!startRes) {
         const formData = new FormData();
         formData.append('video', videoFile);
         formData.append('segments', JSON.stringify(segments));
         formData.append('captionOptions', JSON.stringify(captionOptions));
-        res = await fetch('/api/export', {
+        startRes = await fetch('/api/export', {
           method: 'POST',
           body: formData,
         });
       }
 
-      if (!res.ok) {
-        const errData = await res.json().catch(() => ({}));
-        throw new Error(errData?.error || 'Failed to export video.');
+      if (!startRes.ok) {
+        throw new Error(await readErrorMessage(startRes, 'Failed to start video export.'));
       }
 
-      const blob = await res.blob();
-      const downloadUrl = URL.createObjectURL(blob);
-      const a = document.createElement('a');
+      const startData = await startRes.json().catch(() => ({}));
+      const jobId = startData?.jobId;
+      if (!jobId) {
+        throw new Error('Server did not return an export job ID.');
+      }
+
+      // Poll export status so long videos & mobile networks never hit proxy request timeouts
+      let consecutivePollErrors = 0;
+      let downloadUrl: string | null = null;
+      let downloadFilename: string | null = null;
+
+      while (true) {
+        await new Promise((r) => setTimeout(r, 1200));
+        let statusRes: Response;
+        try {
+          statusRes = await fetch(`/api/export/${encodeURIComponent(jobId)}/status`, {
+            cache: 'no-store',
+          });
+          consecutivePollErrors = 0;
+        } catch (pollErr) {
+          consecutivePollErrors += 1;
+          if (consecutivePollErrors >= 5) {
+            throw new Error(
+              pollErr instanceof Error
+                ? `Lost connection while checking export status: ${pollErr.message}`
+                : 'Lost connection while exporting video.'
+            );
+          }
+          continue;
+        }
+
+        if (!statusRes.ok) {
+          throw new Error(await readErrorMessage(statusRes, 'Failed to check export status.'));
+        }
+
+        const statusData = await statusRes.json().catch(() => null);
+        if (!statusData) {
+          throw new Error('Invalid status response from server.');
+        }
+
+        if (typeof statusData.progress === 'number') {
+          setExportProgress(statusData.progress);
+        }
+
+        if (statusData.status === 'error') {
+          throw new Error(statusData.error || 'Video export failed on server.');
+        }
+
+        if (statusData.status === 'done' && statusData.downloadUrl) {
+          downloadUrl = statusData.downloadUrl;
+          downloadFilename = statusData.filename || null;
+          break;
+        }
+      }
+
+      if (!downloadUrl) {
+        throw new Error('Export completed without a download URL.');
+      }
+
+      // Stream the finished MP4 directly via native browser download (zero JS Blob RAM usage on mobile)
       const baseName = videoFile.name.replace(/\.[^.]+$/, '') || 'video';
+      const a = document.createElement('a');
       a.href = downloadUrl;
-      a.download = `${baseName}-captioned.mp4`;
+      a.download = downloadFilename || `${baseName}-captioned.mp4`;
+      a.rel = 'noopener';
       document.body.appendChild(a);
       a.click();
       a.remove();
-      setTimeout(() => URL.revokeObjectURL(downloadUrl), 5000);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Export failed.');
+      if (err instanceof TypeError) {
+        setError('Network error during export. Please check your connection and try again.');
+      } else {
+        setError(err instanceof Error ? err.message : 'Export failed.');
+      }
     } finally {
       setIsExporting(false);
+      setExportProgress(null);
     }
   };
 
@@ -543,7 +625,9 @@ export function App() {
                   {isExporting ? (
                     <>
                       <span className="h-4 w-4 animate-spin rounded-full border-2 border-zinc-500 border-t-white" />
-                      Exporting Video…
+                      {exportProgress !== null && exportProgress > 0
+                        ? `Exporting Video… ${exportProgress}%`
+                        : 'Exporting Video…'}
                     </>
                   ) : (
                     <>

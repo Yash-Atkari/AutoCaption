@@ -52,16 +52,9 @@ function measureTextLine(line, fontSize, letterSpacingEm, fontFiles) {
 }
 
 /**
- * Render a single-line caption phrase to a transparent PNG buffer matching the
- * rounded black box style in the reference image.
- *
- * @param {string} rawText
- * @param {number} videoWidth
- * @param {number} videoHeight
- * @param {object} [options]
- * @returns {{ png: Buffer, width: number, height: number } | null}
+ * Compute text measurement, font sizing, and box geometry for a caption phrase.
  */
-export function renderCaptionPng(rawText, videoWidth, videoHeight, options) {
+export function computeCaptionLayout(rawText, videoWidth, videoHeight, options) {
   const text = normalizeCaptionText(rawText);
   if (!text) return null;
 
@@ -100,9 +93,42 @@ export function renderCaptionPng(rawText, videoWidth, videoHeight, options) {
   const slotCenterY = boxHeight / 2;
   const baselineY = slotCenterY - visualCenterRelativeToBaseline;
 
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${boxWidth}" height="${boxHeight}" viewBox="0 0 ${boxWidth} ${boxHeight}">
+  return {
+    text,
+    metrics,
+    fontFiles,
+    effectiveFontSize,
+    boxWidth,
+    boxHeight,
+    baselineY,
+  };
+}
+
+function buildCaptionGroupSvg(layout, offsetX = 0, offsetY = 0) {
+  const { text, metrics, effectiveFontSize, boxWidth, boxHeight, baselineY } = layout;
+  return `<g transform="translate(${offsetX}, ${offsetY})">
   <rect x="0" y="0" width="${boxWidth}" height="${boxHeight}" rx="${metrics.borderRadius}" ry="${metrics.borderRadius}" fill="${metrics.backgroundColor}" fill-opacity="${metrics.backgroundOpacity}" />
   <text x="${boxWidth / 2}" y="${baselineY.toFixed(2)}" text-anchor="middle" font-family="Inter, Nirmala UI, Arial, sans-serif" font-weight="700" font-size="${effectiveFontSize}" letter-spacing="${metrics.letterSpacingEm}em" fill="${metrics.textColor}">${escapeXml(text)}</text>
+</g>`;
+}
+
+/**
+ * Render a single-line caption phrase to a transparent PNG buffer matching the
+ * rounded black box style in the reference image.
+ *
+ * @param {string} rawText
+ * @param {number} videoWidth
+ * @param {number} videoHeight
+ * @param {object} [options]
+ * @returns {{ png: Buffer, width: number, height: number } | null}
+ */
+export function renderCaptionPng(rawText, videoWidth, videoHeight, options) {
+  const layout = computeCaptionLayout(rawText, videoWidth, videoHeight, options);
+  if (!layout) return null;
+
+  const { boxWidth, boxHeight, fontFiles } = layout;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${boxWidth}" height="${boxHeight}" viewBox="0 0 ${boxWidth} ${boxHeight}">
+  ${buildCaptionGroupSvg(layout, 0, 0)}
 </svg>`;
 
   const rendered = new Resvg(svg, {
@@ -117,4 +143,38 @@ export function renderCaptionPng(rawText, videoWidth, videoHeight, options) {
     width: boxWidth,
     height: boxHeight,
   };
+}
+
+/**
+ * Render a fully transparent PNG strip of fixed dimensions for silent gaps in concat overlay.
+ */
+export function renderTransparentStripPng(stripWidth, stripHeight) {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${stripWidth}" height="${stripHeight}" viewBox="0 0 ${stripWidth} ${stripHeight}"></svg>`;
+  return new Resvg(svg).render().asPng();
+}
+
+/**
+ * Render a caption phrase into a fixed-width/height transparent strip PNG so FFmpeg's
+ * concat demuxer can stream all captions in a single pass with uniform frame dimensions.
+ */
+export function renderCaptionStripPng(layout, stripWidth, stripHeight) {
+  const { metrics, fontFiles, boxWidth, boxHeight } = layout;
+  const boxX = Math.max(
+    8,
+    Math.min(stripWidth - boxWidth - 8, Math.round((stripWidth - boxWidth) / 2 + metrics.xOffsetPx))
+  );
+  const boxY = Math.max(0, stripHeight - boxHeight);
+
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${stripWidth}" height="${stripHeight}" viewBox="0 0 ${stripWidth} ${stripHeight}">
+  ${buildCaptionGroupSvg(layout, boxX, boxY)}
+</svg>`;
+
+  const rendered = new Resvg(svg, {
+    font: {
+      fontFiles,
+      loadSystemFonts: false,
+    },
+  }).render();
+
+  return rendered.asPng();
 }
