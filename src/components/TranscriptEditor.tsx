@@ -8,6 +8,8 @@ interface TranscriptEditorProps {
   currentTime: number;
   duration: number;
   isTranscribing: boolean;
+  selectedSegmentId?: string | null;
+  onSelectSegment?: (id: string | null) => void;
   onChangeSegments: (next: CaptionSegment[]) => void;
   onSeekTo: (time: number) => void;
 }
@@ -75,6 +77,8 @@ export const TranscriptEditor: React.FC<TranscriptEditorProps> = ({
   currentTime,
   duration,
   isTranscribing,
+  selectedSegmentId = null,
+  onSelectSegment,
   onChangeSegments,
   onSeekTo,
 }) => {
@@ -85,13 +89,15 @@ export const TranscriptEditor: React.FC<TranscriptEditorProps> = ({
     (s) => currentTime >= s.start && currentTime <= s.end
   )?.id;
 
+  const highlightedId = selectedSegmentId ?? activeSegmentId;
+
   useEffect(() => {
-    if (!activeSegmentId || editingRowId) return;
+    if (!highlightedId || editingRowId) return;
     activeRowRef.current?.scrollIntoView({
       block: 'nearest',
       behavior: 'smooth',
     });
-  }, [activeSegmentId, editingRowId]);
+  }, [highlightedId, editingRowId]);
 
   const updateSegment = (id: string, patch: Partial<CaptionSegment>) => {
     const next = segments.map((seg) => {
@@ -156,7 +162,7 @@ export const TranscriptEditor: React.FC<TranscriptEditorProps> = ({
   };
 
   return (
-    <div className="flex h-full min-h-[360px] flex-col rounded-xl border border-zinc-800/80 bg-zinc-900/50 lg:h-[calc(56vh+60px)]">
+    <div className="flex h-full min-h-[340px] flex-col rounded-xl border border-zinc-800/80 bg-zinc-900/50 lg:h-[calc(48vh+60px)]">
       <div className="flex items-center justify-between border-b border-zinc-800/80 px-4 py-3">
         <div className="flex items-center gap-2.5">
           <h2 className="text-sm font-semibold text-zinc-100">Transcript</h2>
@@ -194,14 +200,19 @@ export const TranscriptEditor: React.FC<TranscriptEditorProps> = ({
         ) : (
           segments.map((seg) => {
             const isActive = seg.id === activeSegmentId;
+            const isSelected = seg.id === selectedSegmentId;
+            const isHighlighted = seg.id === highlightedId;
             return (
               <div
                 key={seg.id}
-                ref={isActive ? activeRowRef : undefined}
+                ref={isHighlighted ? activeRowRef : undefined}
+                onClick={() => onSelectSegment?.(seg.id)}
                 className={`group rounded-xl border p-2.5 transition ${
-                  isActive
-                    ? 'border-zinc-500/80 bg-zinc-800/75'
-                    : 'border-zinc-800/80 bg-zinc-950/60 hover:border-zinc-700/80'
+                  isSelected
+                    ? 'border-amber-400/80 bg-zinc-800/85'
+                    : isActive
+                      ? 'border-zinc-500/80 bg-zinc-800/75'
+                      : 'border-zinc-800/80 bg-zinc-950/60 hover:border-zinc-700/80'
                 }`}
               >
                 <div className="mb-2 flex items-center justify-between gap-2">

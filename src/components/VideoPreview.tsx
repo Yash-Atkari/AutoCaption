@@ -221,7 +221,7 @@ export const VideoPreview: React.FC<VideoPreviewProps> = ({
       {/* Stage */}
       <div
         ref={stageRef}
-        className="relative flex h-[46vh] min-h-[260px] w-full items-center justify-center overflow-hidden rounded-xl border border-zinc-800/80 bg-zinc-950 sm:h-[56vh]"
+        className="relative flex h-[42vh] min-h-[240px] w-full items-center justify-center overflow-hidden rounded-xl border border-zinc-800/80 bg-zinc-950 sm:h-[48vh]"
       >
         <div
           onClick={togglePlay}

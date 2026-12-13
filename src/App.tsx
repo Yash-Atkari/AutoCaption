@@ -10,6 +10,7 @@ import {
   X,
 } from 'lucide-react';
 import { DEFAULT_CAPTION_OPTIONS } from '../shared/captionStyle.js';
+import { CaptionTimeline } from './components/CaptionTimeline';
 import { TranscriptEditor } from './components/TranscriptEditor';
 import { VideoPreview } from './components/VideoPreview';
 import type { CaptionOptions, CaptionSegment, VideoMeta } from './types';
@@ -27,6 +28,7 @@ export function App() {
   });
 
   const [segments, setSegments] = useState<CaptionSegment[]>([]);
+  const [selectedSegmentId, setSelectedSegmentId] = useState<string | null>(null);
   const [captionOptions, setCaptionOptions] = useState<CaptionOptions>(() => ({
     ...DEFAULT_CAPTION_OPTIONS,
   }));
@@ -102,6 +104,7 @@ export function App() {
       setVideoUrl(nextUrl);
       setVideoId(null);
       setSegments([]);
+      setSelectedSegmentId(null);
       setCurrentTime(0);
       setIsPlaying(false);
       setError(null);
@@ -165,6 +168,7 @@ export function App() {
         }));
       }
       setSegments(Array.isArray(data.segments) ? data.segments : []);
+      setSelectedSegmentId(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Transcription failed.');
     } finally {
@@ -558,6 +562,27 @@ export function App() {
                 currentTime={currentTime}
                 duration={videoMeta.duration}
                 isTranscribing={isTranscribing}
+                selectedSegmentId={selectedSegmentId}
+                onSelectSegment={setSelectedSegmentId}
+                onChangeSegments={setSegments}
+                onSeekTo={handleSeekTo}
+              />
+            </div>
+
+            {/* Bottom / Interactive Draggable Caption Timeline */}
+            <div className="lg:col-span-12">
+              <CaptionTimeline
+                videoUrl={videoUrl}
+                duration={videoMeta.duration}
+                aspectRatio={
+                  videoMeta.height > 0 ? videoMeta.width / videoMeta.height : 16 / 9
+                }
+                currentTime={currentTime}
+                isPlaying={isPlaying}
+                isTranscribing={isTranscribing}
+                segments={segments}
+                selectedSegmentId={selectedSegmentId}
+                onSelectSegment={setSelectedSegmentId}
                 onChangeSegments={setSegments}
                 onSeekTo={handleSeekTo}
               />
